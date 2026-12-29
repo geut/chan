@@ -32,15 +32,17 @@ export interface ReleaseProps {
   url?: string | null
   date?: string | null
   unreleased?: boolean
+  description?: Node[]
 }
 
 export const createRoot = (value: NodeValue = []) => {
   validValue(value)
 
-  const nodes = value.filter(Boolean) as (PrefaceNode | ReleaseNode)[]
+  const nodes = value.filter(Boolean) as (PrefaceNode | ReleaseNode | Node)[]
   const preface = nodes.find(n => n.type === 'preface') as PrefaceNode | undefined
-  const releases = nodes.filter(n => n.type === 'release').toSorted(sortReleases)
-  return u('root', [preface, ...releases].filter(Boolean) as PrefaceNode[] | ReleaseNode[])
+  const releases = (nodes.filter(n => n.type === 'release') as ReleaseNode[]).toSorted(sortReleases)
+  const definitions = nodes.filter(n => n.type === 'definition')
+  return u('root', [preface, ...releases, ...definitions].filter(Boolean) as Node[])
 }
 
 export const createPreface = (value: NodeValue = []): Node => {

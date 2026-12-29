@@ -27,67 +27,92 @@ export function remarkToChan(): (tree: Node) => Node {
     removePosition(tree, { force: true })
     const newTree = tree as unknown as MdastNode
     const preface = parsePreface(newTree)
-    const releases = parseReleases(newTree)
+    const { releases, extraDefinitions } = parseReleases(newTree)
     const nodes: Node[] = []
     if (preface) nodes.push(preface)
-    nodes.push(...releases)
+    nodes.push(...releases, ...extraDefinitions)
     return createRoot(nodes) as Node
   }
 }
 
 function parsePreface(tree: MdastNode): Node | null {
-  const value = tree.children?.slice(0, 3) ?? []
+  const children = tree.children ?? []
+  const firstReleaseIdx = children.findIndex(
+    (node) => (node.type === 'heading' && node.depth === 2) || node.type === 'definition'
+  )
+  const value = firstReleaseIdx === -1 ? children : children.slice(0, firstReleaseIdx)
 
-  if (value.length !== 3) {
+  if (value.length === 0) {
     return null
   }
 
   return createPreface(value as unknown as Record<string, unknown>[])
 }
 
-function parseReleases(tree: MdastNode): Node[] {
-  const definitions =
-    tree.children?.filter((node) => node.type === 'definition') ?? []
+function parseReleases(tree: MdastNode): { releases: Node[]; extraDefinitions: Node[] } {
+  const children = tree.children ?? []
+  const definitions = children.filter((node) => node.type === 'definition')
+  const usedDefinitionIds = new Set<string>()
 
-  const releases =
-    tree.children?.filter(
-      (node) =>
-        ['heading', 'list'].includes(node.type) && node.depth !== 1
-    ) ?? []
+  const headingIndices = children.reduce<number[]>((acc, node, idx) => {
+    if (node.type === 'heading' && node.depth === 2) acc.push(idx)
+    return acc
+  }, [])
 
-  const headingReleases = releases.filter(
-    (node) => node.type === 'heading' && node.depth === 2
-  )
-
-  return headingReleases.map((node) => {
-    const fromIdx = releases.indexOf(node)
-    const nextNode = headingReleases[headingReleases.indexOf(node) + 1]
-    const endIdx = nextNode ? releases.indexOf(nextNode) : undefined
-
-    const actions = releases
+  const releases = headingIndices.map((fromIdx, i) => {
+    const node = children[fromIdx]!
+    const endIdx = headingIndices[i + 1] ?? children.length
+    const sectionNodes = children
       .slice(fromIdx + 1, endIdx)
+      .filter((n) => n.type !== 'definition')
+
+    const firstActionIdx = sectionNodes.findIndex(
+      (n) => n.type === 'heading' && n.depth === 3
+    )
+    const introNodes =
+      firstActionIdx === -1 ? sectionNodes : sectionNodes.slice(0, firstActionIdx)
+    const actionSection =
+      firstActionIdx === -1 ? [] : sectionNodes.slice(firstActionIdx)
+
+    const actions = actionSection
+      .filter((n) => ['heading', 'list'].includes(n.type))
       .reduce<MdastNode[]>((result, next) => {
         if (next.type === 'heading') {
           result.push(next)
           return result
         }
 
-        result[result.length - 1]!.changes = next
+        if (result.length > 0) {
+          result[result.length - 1]!.changes = next
+        }
         return result
       }, [])
       .filter((action) => action.changes)
 
-    const props = parseHeadingRelease(node, definitions)
+    const props = parseHeadingRelease(node, definitions, usedDefinitionIds)
+    if (props.identifier) {
+      usedDefinitionIds.add(props.identifier.toLowerCase())
+    }
+    if (introNodes.length > 0) {
+      props.description = introNodes
+    }
     return createRelease(
       props,
       actions.map((action) => parseAction(action))
     )
   })
+
+  const extraDefinitions = definitions.filter(
+    (def) => !usedDefinitionIds.has((def.identifier ?? '').toLowerCase())
+  )
+
+  return { releases, extraDefinitions }
 }
 
 function parseHeadingRelease(
   heading: MdastNode,
-  definitions: MdastNode[]
+  definitions: MdastNode[],
+  usedDefinitionIds?: Set<string>
 ): ReleaseProps {
   const link = select(':root > linkReference', heading) as MdastNode | null
   const text = select(':root > text', heading) as MdastNode | null
@@ -109,6 +134,9 @@ function parseHeadingRelease(
     const definition = definitions.find(
       (def) => def.identifier === link.identifier
     )
+    if (definition && usedDefinitionIds && link.identifier) {
+      usedDefinitionIds.add(link.identifier.toLowerCase())
+    }
     url = definition ? (definition.url ?? null) : null
 
     date = text?.value?.trim().replace('- ', '').trim() ?? null
