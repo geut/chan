@@ -224,8 +224,9 @@ export function addRelease({
       changes
     )
 
+    const extraDefinitions = selectAll(':root > definition', tree as ChastNode) as ChastNode[]
     const treeNode = tree as ChastNode
-    treeNode.children = [preface, unreleased, newRelease, ...releases].filter(
+    treeNode.children = [preface, unreleased, newRelease, ...releases, ...extraDefinitions].filter(
       Boolean
     ) as ChastNode[]
     return tree

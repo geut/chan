@@ -84,8 +84,9 @@ function compileReleases(tree: ChastNode): Node[] {
   const releases = selectAll('release', tree) as ChastNode[]
   return releases.reduce<Node[]>((result, release) => {
     const heading = compileHeadingRelease(release)
+    const description = (release.description as Node[] | undefined) ?? []
     const actions = compileActions(release)
-    return [...result, heading, ...actions]
+    return [...result, heading, ...description, ...actions]
   }, [])
 }
 
@@ -141,11 +142,13 @@ function compileChanges(action: ChastNode): Node {
 
 function compileLinks(tree: ChastNode): Node[] {
   const releases = selectAll('release', tree) as ChastNode[]
-  return releases
+  const releaseLinks = releases
     .filter((release) => release.url)
     .map((release) =>
       u('definition', { identifier: release.version!, url: release.url })
     )
+  const extraDefinitions = selectAll(':root > definition', tree) as ChastNode[]
+  return [...releaseLinks, ...extraDefinitions]
 }
 
 function compileList(value: Node[]): Node {
